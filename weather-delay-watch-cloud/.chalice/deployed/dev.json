@@ -1,0 +1,39 @@
+{
+  "resources": [
+    {
+      "name": "ingest_role",
+      "resource_type": "iam_role",
+      "role_arn": "arn:aws:iam::043309363318:role/weather-delay-watch-cloud-dev-ingest",
+      "role_name": "weather-delay-watch-cloud-dev-ingest"
+    },
+    {
+      "name": "ingest",
+      "resource_type": "lambda_function",
+      "lambda_arn": "arn:aws:lambda:us-east-1:043309363318:function:weather-delay-watch-cloud-dev-ingest"
+    },
+    {
+      "name": "ingest-event",
+      "resource_type": "cloudwatch_event",
+      "rule_name": "weather-delay-watch-cloud-dev-ingest-event"
+    },
+    {
+      "name": "api_handler_role",
+      "resource_type": "iam_role",
+      "role_arn": "arn:aws:iam::043309363318:role/weather-delay-watch-cloud-dev-api_handler",
+      "role_name": "weather-delay-watch-cloud-dev-api_handler"
+    },
+    {
+      "name": "api_handler",
+      "resource_type": "lambda_function",
+      "lambda_arn": "arn:aws:lambda:us-east-1:043309363318:function:weather-delay-watch-cloud-dev"
+    },
+    {
+      "name": "rest_api",
+      "resource_type": "rest_api",
+      "rest_api_id": "0osxnf1j86",
+      "rest_api_url": "https://0osxnf1j86.execute-api.us-east-1.amazonaws.com/api/"
+    }
+  ],
+  "schema_version": "2.0",
+  "backend": "api"
+}
