@@ -18,7 +18,7 @@ logger.setLevel(logging.INFO)
 
 TABLE_NAME = "weather-flight-delays"
 BUCKET_NAME = "weather-delay-watch-plots-liam"
-PLOT_KEY = "latest.png"
+PLOT_KEY = "plot.png"
 
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table(TABLE_NAME)
@@ -145,6 +145,12 @@ def ingest(event):
 
     logger.info("Finished scheduled ingestion")
 
+    try:
+        generate_and_upload_plot()
+        logger.info("Updated plot image")
+    except Exception as e:
+        logger.exception("Failed to update plot image: %s", e)
+
 
 def query_latest_samples():
     rows = []
@@ -166,6 +172,7 @@ def query_latest_samples():
 
     return rows
 
+
 def query_recent_samples(limit_per_airport=10):
     rows = []
 
@@ -183,6 +190,7 @@ def query_recent_samples(limit_per_airport=10):
             logger.exception("Failed to query recent samples for %s: %s", airport, e)
 
     return rows
+
 
 @app.route("/")
 def index():
@@ -249,6 +257,7 @@ def trend():
 
     return {"response": response}
 
+
 def lonlat_to_pixel(lon, lat, width, height):
     min_lon, max_lon = -127, -65
     min_lat, max_lat = 23, 51
@@ -268,12 +277,12 @@ def severity_score(row):
     )
 
 
-@app.route("/plot")
-def plot():
+def generate_and_upload_plot():
     rows = query_latest_samples()
 
     if not rows:
-        return {"response": "No plot available yet. Wait for scheduled ingestion to run."}
+        logger.warning("No rows available for plot generation")
+        return f"https://{BUCKET_NAME}.s3.amazonaws.com/{PLOT_KEY}"
 
     latest_time = max(row["timestamp"] for row in rows)
     refresh_text = f"Last refreshed: {latest_time[:16]} UTC"
@@ -295,76 +304,60 @@ def plot():
     width, height = img.size
     draw = ImageDraw.Draw(img)
 
-    try:
-        font_dir = os.path.join(
-            os.path.dirname(__file__),
-            "chalicelib",
-            "assets",
-            "fonts"
-        )
+    font_dir = os.path.join(
+        os.path.dirname(__file__),
+        "chalicelib",
+        "assets",
+        "fonts",
+    )
 
+    try:
         title_font = ImageFont.truetype(
             os.path.join(font_dir, "DejaVuSans-Bold.ttf"),
-            72
+            64,
         )
         subtitle_font = ImageFont.truetype(
             os.path.join(font_dir, "DejaVuSans.ttf"),
-            45
+            30,
+        )
+        small_font = ImageFont.truetype(
+            os.path.join(font_dir, "DejaVuSans.ttf"),
+            26,
         )
         label_font = ImageFont.truetype(
             os.path.join(font_dir, "DejaVuSans-Bold.ttf"),
-            40
+            40,
         )
         legend_font = ImageFont.truetype(
             os.path.join(font_dir, "DejaVuSans.ttf"),
-            40
+            40,
         )
-
     except Exception as e:
         logger.warning("Could not load custom fonts: %s", e)
         title_font = ImageFont.load_default()
         subtitle_font = ImageFont.load_default()
+        small_font = ImageFont.load_default()
         label_font = ImageFont.load_default()
         legend_font = ImageFont.load_default()
 
-    # Header
     header_h = 230
     draw.rectangle((0, 0, width, header_h), fill=(17, 17, 17, 235))
 
-    title_color = (186, 104, 255)      # neon purple
-    subtitle_color = (220, 220, 220)   # soft white
+    title_color = (186, 104, 255)
+    subtitle_color = (220, 220, 220)
     info_color = (170, 170, 170)
 
-    title_font = ImageFont.truetype(
-        os.path.join(font_dir, "DejaVuSans-Bold.ttf"),
-        64
-    )
-
-    subtitle_font = ImageFont.truetype(
-        os.path.join(font_dir, "DejaVuSans.ttf"),
-        30
-    )
-
-    small_font = ImageFont.truetype(
-        os.path.join(font_dir, "DejaVuSans.ttf"),
-        26
-    )
-
     title = "US Airport Weather and Delay Map"
-
     subtitle = (
         "Marker size = weather severity | "
         "Green = normal | Red = FAA delay/event"
     )
-
-    refresh_text = f"Last refreshed: {latest_time[:16]} UTC"
 
     title_box = draw.textbbox((0, 0), title, font=title_font)
     subtitle_box = draw.textbbox((0, 0), subtitle, font=subtitle_font)
     refresh_box = draw.textbbox((0, 0), refresh_text, font=small_font)
     status_box = draw.textbbox((0, 0), operational_text, font=small_font)
 
-    # Title
     draw.text(
         ((width - (title_box[2] - title_box[0])) / 2, 18),
         title,
@@ -372,7 +365,6 @@ def plot():
         font=title_font,
     )
 
-    # Subtitle
     draw.text(
         ((width - (subtitle_box[2] - subtitle_box[0])) / 2, 92),
         subtitle,
@@ -380,7 +372,6 @@ def plot():
         font=subtitle_font,
     )
 
-    # Refresh time
     draw.text(
         ((width - (refresh_box[2] - refresh_box[0])) / 2, 132),
         refresh_text,
@@ -388,7 +379,6 @@ def plot():
         font=small_font,
     )
 
-    # FAA status
     draw.text(
         ((width - (status_box[2] - status_box[0])) / 2, 166),
         operational_text,
@@ -396,7 +386,6 @@ def plot():
         font=small_font,
     )
 
-    # Small geographic shifts for crowded regions
     offsets = {
         "DCA": (-1.8, -0.8),
         "IAD": (-2.5, -0.6),
@@ -406,7 +395,6 @@ def plot():
         "CLT": (-0.6, -0.2),
     }
 
-    # Label placement
     label_offsets = {
         "DCA": (18, 8),
         "IAD": (-145, -28),
@@ -438,13 +426,11 @@ def plot():
         is_delayed = bool(row.get("is_delayed"))
         fill = (230, 57, 70, 200) if is_delayed else (49, 199, 90, 200)
 
-        # Marker shadow
         draw.ellipse(
             (x - radius - 3, y - radius - 3, x + radius + 3, y + radius + 3),
             fill=(0, 0, 0, 130),
         )
 
-        # Marker
         draw.ellipse(
             (x - radius, y - radius, x + radius, y + radius),
             fill=fill,
@@ -456,11 +442,9 @@ def plot():
         label_x = x + radius + dx
         label_y = y + dy
 
-        # Label shadow
         draw.text((label_x + 2, label_y + 2), airport, fill="black", font=label_font)
         draw.text((label_x, label_y), airport, fill="white", font=label_font)
 
-    # Legend
     legend_w = 330
     legend_h = 105
     legend_x = 30
@@ -506,10 +490,13 @@ def plot():
             tmp.name,
             BUCKET_NAME,
             PLOT_KEY,
-            ExtraArgs={
-                "ContentType": "image/png" 
-            },
+            ExtraArgs={"ContentType": "image/png"},
         )
 
+    return f"https://{BUCKET_NAME}.s3.amazonaws.com/{PLOT_KEY}"
+
+
+@app.route("/plot")
+def plot():
     public_url = f"https://{BUCKET_NAME}.s3.amazonaws.com/{PLOT_KEY}"
     return {"response": public_url}
