@@ -166,6 +166,23 @@ def query_latest_samples():
 
     return rows
 
+def query_recent_samples(limit_per_airport=10):
+    rows = []
+
+    for airport in AIRPORTS:
+        try:
+            response = table.query(
+                KeyConditionExpression=Key("airport").eq(airport),
+                ScanIndexForward=False,
+                Limit=limit_per_airport,
+            )
+
+            rows.extend(response.get("Items", []))
+
+        except Exception as e:
+            logger.exception("Failed to query recent samples for %s: %s", airport, e)
+
+    return rows
 
 @app.route("/")
 def index():
@@ -198,27 +215,39 @@ def current():
 
 @app.route("/trend")
 def trend():
-    rows = query_latest_samples()
+    rows = query_recent_samples(limit_per_airport=10)
 
     if not rows:
         return {"response": "No samples collected yet. Wait for the scheduled ingestion to run."}
 
-    total_count = len(rows)
-    delayed_count = sum(1 for row in rows if row.get("is_delayed"))
+    total_samples = len(rows)
+    airports_seen = len(set(row["airport"] for row in rows))
 
-    avg_wind = sum(to_float(row.get("wind_speed_mph")) for row in rows) / total_count
+    avg_wind = sum(to_float(row.get("wind_speed_mph")) for row in rows) / total_samples
+    avg_cloud = sum(to_float(row.get("cloud_cover")) for row in rows) / total_samples
+
+    delayed_samples = [row for row in rows if row.get("is_delayed")]
+    delay_rate = len(delayed_samples) / total_samples * 100
+
     max_wind_row = max(rows, key=lambda row: to_float(row.get("wind_speed_mph")))
+    max_severity_row = max(rows, key=severity_score)
+
+    timestamps = sorted(row["timestamp"] for row in rows)
+    first_time = timestamps[0][:16]
+    last_time = timestamps[-1][:16]
 
     response = (
-        f"Latest sample across {total_count} airports: "
-        f"average wind speed is {avg_wind:.1f} mph. "
-        f"Highest wind is {to_float(max_wind_row.get('wind_speed_mph')):.1f} mph "
+        f"Recent trend across {airports_seen} airports and {total_samples} samples "
+        f"from {first_time} UTC to {last_time} UTC: "
+        f"average wind speed was {avg_wind:.1f} mph, "
+        f"average cloud cover was {avg_cloud:.0f}%, "
+        f"and {delay_rate:.1f}% of airport samples had an FAA delay/event. "
+        f"The highest wind sample was {to_float(max_wind_row.get('wind_speed_mph')):.1f} mph "
         f"at {max_wind_row['airport']}. "
-        f"{delayed_count} of {total_count} airports are currently marked delayed."
+        f"The highest weather severity sample was at {max_severity_row['airport']}."
     )
 
     return {"response": response}
-
 
 def lonlat_to_pixel(lon, lat, width, height):
     min_lon, max_lon = -127, -65

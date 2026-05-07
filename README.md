@@ -2,6 +2,11 @@
 
 Weather Delay Watch is a serverless cloud application that tracks live weather conditions and FAA airport delay/event status for major U.S. airports. The project continuously collects timestamped airport data, stores it in DynamoDB, and exposes summaries and visualizations through a deployed Chalice API.
 
+![Airport Delay Plot](assets/plot.png)
+
+
+
+
 ## Data Sources
 
 This project uses two live public APIs:
@@ -61,7 +66,15 @@ Returns the latest weather and delay summary for each tracked airport.
 
 ### `GET /trend`
 
-Returns aggregate statistics from the latest samples, including average wind speed and number of delayed airports.
+Returns historical summary statistics using recent airport samples collected over time.
+
+The endpoint summarizes:
+- average wind speed
+- average cloud cover
+- percentage of delayed airport samples
+- highest wind conditions observed
+- highest weather severity observed
+- sampled time window
 
 ### `GET /plot`
 
